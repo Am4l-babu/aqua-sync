@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AquaSync — Node Health</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3C10 12 6 17 6 21a10 10 0 0020 0c0-4-4-9-10-18z' fill='%234aa3df'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/dashboard.css">
+<style>
+  /* Page-specific layout. Everything else comes from dashboard.css. */
+  body { background: var(--bg); color: var(--ink); font-family: var(--font); margin: 0; }
+  #node-top {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  #node-top .brand { display: flex; align-items: center; gap: 12px; }
+  #node-top .mark {
+    width: 26px; height: 26px; border-radius: 7px;
+    background: linear-gradient(150deg, var(--blue), #2f6d97);
+  }
+  #node-top h1 { font-size: 16px; margin: 0; }
+  #node-top p { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+  .top-right { display: flex; align-items: center; gap: 10px; }
+  .back { color: var(--muted); text-decoration: none; font-size: 12.5px; }
+  .back:hover { color: var(--ink); }
+
+  main.grid {
+    display: grid; gap: 14px; padding: 18px 20px;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    max-width: 1100px;
+  }
+  .card.span2 { grid-column: span 2; }
+  @media (max-width: 620px) { .card.span2 { grid-column: span 1; } }
+
+  .agree { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .agree.ok  { color: var(--green); }
+  .agree.bad { color: var(--red); }
+
+  .spark { width: 100%; height: 44px; display: block; margin: 6px 0 2px; }
+  .spark path { fill: none; stroke: var(--blue); stroke-width: 1.5; }
+
+  .gbar { position: relative; height: 22px; border-radius: 5px;
+          background: var(--card); border: 1px solid var(--line); overflow: hidden; margin: 6px 0; }
+  .gbar > span { position: absolute; left: 0; top: 0; bottom: 0; }
+  .gbar .cmd { background: rgba(74, 163, 223, .25); }
+  .gbar .ver { background: var(--blue); mix-blend-mode: normal; }
+  .gbar.disagree .ver { background: var(--red); }
+  .gbar-legend { display: flex; gap: 14px; font-size: 11px; color: var(--muted); }
+  .gbar-legend b { font-weight: 600; }
+
+  .fault {
+    margin-top: 10px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(226, 86, 79, .12); border: 1px solid rgba(226, 86, 79, .4);
+    color: var(--red); font-size: 12px; line-height: 1.4;
+  }
+  .fineprint { font-size: 11px; color: var(--muted); line-height: 1.5; margin: 10px 0 0; }
+  .kv dd.ni { color: var(--muted); font-style: italic; }
+  footer.note { padding: 4px 20px 24px; font-size: 11px; color: var(--muted); max-width: 1100px; line-height: 1.6; }
+  code { font-family: var(--mono); font-size: .92em; color: var(--ink); }
+
+  /* The page serves two nodes. node.js sets data-kind from the frame's node
+     id, and each hides the cards for hardware it does not have. */
+  body[data-kind="sense"] .only-rig,
+  body[data-kind="rig"] .only-sense { display: none; }
+  .air-pair { display: flex; gap: 22px; flex-wrap: wrap; }
+  .rain.wet { color: var(--blue); font-weight: 650; }
+  .blind { color: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+
+<header id="node-top">
+  <div class="brand">
+    <span class="mark"></span>
+    <div>
+      <h1>Node Health</h1>
+      <p id="subtitle">aquasync-reservoir-01 · bench scale rig</p>
+    </div>
+  </div>
+  <div class="top-right">
+    <span class="pill" id="scope-pill">SCALE&nbsp;RIG</span>
+    <span class="chip chip-off" id="link-state">OFFLINE</span>
+    <a class="back" href="index.html">← the twin</a>
+  </div>
+</header>
+
+<main class="grid">
+
+  <section class="card">
+    <h2>Link</h2>
+    <dl class="kv">
+      <dt>Source</dt><dd id="k-source">—</dd>
+      <dt>Via</dt><dd id="k-broker">—</dd>
+      <dt>Topic</dt><dd id="k-topic">—</dd>
+      <dt>Connected</dt><dd id="k-connected">—</dd>
+      <dt>Frames received</dt><dd id="k-frames">—</dd>
+      <dt>Malformed</dt><dd id="k-malformed">—</dd>
+      <dt>Last frame age</dt><dd id="k-age">—</dd>
+    </dl>
+    <p class="fineprint" id="k-status">Waiting for the API…</p>
+  </section>
+
+  <section class="card only-sense">
+    <h2>Air &amp; rain</h2>
+    <div class="air-pair">
+      <div class="readout"><span id="k-air-temp" class="big">—</span><span class="unit">°C</span></div>
+      <div class="readout"><span id="k-hum" class="big">—</span><span class="unit">% RH</span></div>
+    </div>
+    <dl class="kv">
+      <dt>Rain</dt><dd><span id="k-rain" class="rain">—</span></dd>
+    </dl>
+    <p class="fineprint">
+      Temperature and humidity from the SHT41 (about &plusmn;0.2&nbsp;&deg;C,
+      &plusmn;2&nbsp;% RH). Rain is the LM393 module's wet/dry line — it says
+      <i>that</i> the plate is wet, never how much has fallen.
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Level sensing</h2>
+    <div class="readout">
+      <span id="k-level" class="big">—</span><span class="unit">m tank depth</span>
+    </div>
+    <svg class="spark" id="level-spark" viewBox="0 0 240 44" preserveAspectRatio="none"><path d=""/></svg>
+    <dl class="kv">
+      <dt>Sensors</dt><dd><span id="k-agree" class="agree">—</span></dd>
+      <dt>Ultrasonic</dt><dd id="k-us">—</dd>
+      <dt class="only-sense">Distance</dt><dd class="only-sense"><span id="k-dist">—</span> <span id="k-dist-note" class="blind"></span></dd>
+      <dt class="only-rig">Pressure</dt><dd class="only-rig" id="k-pr">—</dd>
+      <dt class="only-rig">Water temp</dt><dd class="only-rig" id="k-temp">—</dd>
+      <dt>Filter variance</dt><dd id="k-var">—</dd>
+    </dl>
+    <p class="fineprint">
+      Fused estimate from the on-node Kalman filter. Disagreement above the
+      firmware's <code>SENSOR_DISAGREE_THRESHOLD_M</code> means one channel is
+      wrong and the estimate is running on the other.
+    </p>
+  </section>
+
+  <section class="card only-rig">
+    <h2>Gate &amp; actuator</h2>
+    <div class="gbar" id="gbar"><span class="cmd" id="gbar-cmd"></span><span class="ver" id="gbar-ver"></span></div>
+    <div class="gbar-legend"><span><b>commanded</b> <span id="k-gcmd">—</span></span><span><b>verified</b> <span id="k-gver">—</span></span></div>
+    <dl class="kv">
+      <dt>Homed</dt><dd id="k-homed">—</dd>
+      <dt>Jammed</dt><dd id="k-jammed">—</dd>
+      <dt>Frame chain</dt><dd id="k-chainok">—</dd>
+    </dl>
+    <div class="fault" id="fault" hidden></div>
+  </section>
+
+  <section class="card only-rig">
+    <h2>Flow</h2>
+    <div class="readout">
+      <span id="k-flow" class="big">—</span><span class="unit">L/min</span>
+    </div>
+    <p class="fineprint">Outflow past the YF-S201 hall sensor on the rig's return line.</p>
+  </section>
+
+  <section class="card">
+    <h2>Audit chain</h2>
+    <dl class="kv">
+      <dt>Mechanism</dt><dd id="k-chain-mech">—</dd>
+      <dt>Verified</dt><dd id="k-chain-verified">—</dd>
+      <dt>Breaks</dt><dd id="k-chain-breaks">—</dd>
+    </dl>
+    <p class="fineprint" id="k-chain-note">
+      Each record is SHA-256 chained to its predecessor in firmware. A break
+      means the frames seen here are not a contiguous run — a dropped packet or
+      an altered record, indistinguishable from this side.
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Device &amp; power</h2>
+    <dl class="kv">
+      <dt>Node</dt><dd id="k-node">—</dd>
+      <dt>Uptime</dt><dd id="k-uptime">—</dd>
+      <dt>Battery voltage</dt><dd id="k-battv" class="ni">not instrumented</dd>
+      <dt>Battery current</dt><dd id="k-battma" class="ni">not instrumented</dd>
+      <dt>Solar input</dt><dd id="k-solarv" class="ni">not instrumented</dd>
+      <dt>Charge state</dt><dd id="k-charge" class="ni">not instrumented</dd>
+      <dt>Wi-Fi RSSI</dt><dd id="k-rssi" class="ni">not instrumented</dd>
+      <dt>Free heap</dt><dd id="k-heap" class="ni">not instrumented</dd>
+    </dl>
+    <p class="fineprint">
+      Power and radio telemetry is <b>not measured</b>. The hardware for it —
+      INA219 current sensor, TP4056 charger, 10&nbsp;W panel — is a V2 BOM tier
+      that is not built, and the firmware frame carries no such field. These
+      rows read live the moment a frame includes
+      <code>batt_v</code>, <code>batt_ma</code>, <code>solar_v</code>,
+      <code>charge</code>, <code>rssi</code> or <code>heap_free</code>.
+    </p>
+  </section>
+
+</main>
+
+<footer class="note">
+  Bench scale rig. Tank depth is reported in metres and is never converted to
+  reservoir m&nbsp;MSL — a 400&nbsp;mm tank is not a reservoir. Values come from
+  <code>GET /api/rig</code> polled at 1&nbsp;Hz; the API keeps only the most
+  recent frame, so the trend line is buffered in this page and is cleared
+  whenever the link drops. The status chip reads exactly what the API reports —
+  it is green only on <code>LIVE</code>.
+</footer>
+
+<script src="js/node.js" defer></script>
+</body>
+</html>

@@ -17,13 +17,17 @@
  *   - JSN-SR04T only: submerge the transducer face-down in a bucket at a
  *     known depth and confirm the same +-1 cm - it is rated for direct
  *     underwater use, unlike the HC-SR04.
- *   - Move your hand from ~2 cm to ~4 m in front of the sensor and confirm
- *     the reading tracks smoothly, with no long stretches of "no echo".
+ *   - HC-SR04: move your hand from ~2 cm to ~4 m and confirm the reading
+ *     tracks smoothly, with no long stretches of "no echo".
+ *   - JSN-SR04T: it has a blanking distance of about 25 cm and cannot read
+ *     closer than that. Sweep from ~30 cm to ~4 m instead, and expect "no
+ *     echo" below the blanking distance rather than reading it as a fault.
  *
- * config.h's rig-scale range for the reservoir tank is 2-45 cm
- * (US_MIN_RANGE_M / US_MAX_RANGE_M) - this test intentionally reports the
- * sensor's own full native range instead, so a bench reading outside the
- * eventual tank geometry is not mistaken for a sensor fault.
+ * config.h's rig-scale range for the reservoir tank is 25-45 cm
+ * (US_MIN_RANGE_M / US_MAX_RANGE_M) - the lower bound is the JSN-SR04T
+ * blanking distance, not a tank-geometry choice. This test intentionally
+ * reports the sensor's own full native range instead, so a bench reading
+ * outside the eventual tank geometry is not mistaken for a sensor fault.
  */
 #include <Arduino.h>
 

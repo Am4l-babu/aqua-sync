@@ -12,6 +12,7 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 websockets>=12.0
 pydantic>=2.6
+pyserial>=3.5         # optional: a rig node on USB (AQUASYNC_SERIAL_PORT)
 
 # Analysis and reporting
 matplotlib>=3.8

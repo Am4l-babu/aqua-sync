@@ -79,11 +79,15 @@ WS   /ws/telemetry
 
 Serves the dashboard same-origin. Long computations go through
 `asyncio.to_thread` so the event loop is not blocked. Run it **from the repo
-root**: `uvicorn aquasync.api.main:app --port 8000 --app-dir backend`.
+root**: `uvicorn aquasync.api.main:app --port 8000 --app-dir backend`, or on
+Windows double-click `start-dashboard.cmd`. Never open `dashboard/index.html`
+from disk: modules do not load from `file://`, and the page shows a note
+saying so. The dashboard's files are served `Cache-Control: no-cache`, so a
+browser never pairs a cached old page with new scripts.
 
 ### Interface — `dashboard/`
 
-- `index.html` + `js/twin.js` + `js/scene.js` + `js/sim.js` — Three.js 3D twin, no build step, WebSocket. `sim.js` is the simulation drawer: the counterfactual on a real axis, scrubbable hour by hour, driving the 3D water; `?sim=1&scenario=…&trace=opt&hour=N` opens it on load
+- `index.html` + `js/twin.js` + `js/scene.js` + `js/sim.js` — Three.js 3D twin, no build step, WebSocket. The side panel is three tabs (Now · Try it · Tide & rig; `?tab=try` opens one), a first-visit guide explains the page and every status badge (`?welcome=0` suppresses it, as do `?sim=` and `?demo=`), and every chip explains itself on hover. `sim.js` is the simulation drawer: the counterfactual on a real axis, scrubbable hour by hour, driving the 3D water; `?sim=1&scenario=…&trace=opt&hour=N&storm=1.5` opens it on load and `&demo=1` loops it. With no API it reads the bundle `scripts/bake_dashboard_data.py` writes to `assets/sim_*.json` and says BUNDLED. To look at any of this without a person at the screen, `scripts/drive_dashboard.py URL out.png [--wait-sim] [JS…]` drives Chrome over the DevTools protocol and reads the DOM back
   telemetry with time-based easing; falls back to a bundled October 2021
   replay when the API is down. Terrain is **measured**: `build_terrain.py`
   bakes 18 km of the real Periyar valley out of the DEM tiles the catchment

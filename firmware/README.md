@@ -11,6 +11,8 @@ ESP32 nodes for the AquaSync scale rig and field deployment.
 | Node | Role | Status |
 |---|---|---|
 | `node_reservoir/` | Level sensing, sensor fusion, **bench-rig** sluice gate control, telemetry | Skeleton complete, untested on hardware |
+| `node_sense/` | XIAO ESP32-S3 advisory sense node — level, air state, rainfall, LoRa uplink. **No actuator, no command topic** | Written, not compiled, not on hardware. Data path tested end to end in `backend/tests/test_sense_link.py` |
+| `node_gateway/` | ESP32 LoRa→Wi-Fi/MQTT bridge; drives the OLED. Re-publishes sense frames **verbatim** to the broker the API already reads | Written, not compiled, not on hardware |
 | `node_downstream/` | Downstream stage and flow, LoRa relay | Planned |
 
 ## Build
@@ -62,6 +64,66 @@ parser bug, and no crashed main loop can drive the gate somewhere unsafe.
 position feedback. If the gate cannot find its closed limit switch, its
 position is unknown, and moving a gate whose position is unknown is worse
 than not moving it.
+
+## Deploying a node on an open river
+
+`node_reservoir` is written for a still tank. A river surface moves — wind
+waves, turbulent boils, the wake of anything floating past — and none of the
+filtering in `main.cpp` removes that; it is tuned for a calmer problem.
+Before a node goes on a real channel:
+
+**Still the water mechanically, not in software.** A stilling well — a
+vertical pipe standing in the flow, open to the river only through a small
+orifice (roughly 1/100 of the pipe's cross-section) near the bottom — is the
+standard answer and it is nearly free. The restriction is a physical
+low-pass filter: ripples cannot move water through the orifice fast enough
+to follow them, so the level inside settles at the time-averaged level
+outside, while a flood rise over hours passes through unimpeded. Keep the
+pipe wide relative to the transducer or an ultrasonic pulse rings off the
+walls.
+
+**The averaging in `readUltrasonicMedian()` is far too short for a river.**
+Five samples at 35 ms spacing span about 175 ms; wind waves have periods of
+1–3 s, so the median returns a point on a wave rather than averaging it out.
+A river node needs a window spanning several wave periods — tens of seconds —
+rejecting outliers by median-absolute-deviation and then taking the *mean* of
+the survivors. Mean, not median: a wave is roughly symmetric about the true
+surface, so the mean is the estimator that cancels it.
+
+**Ultrasonic over a wavy surface is biased, not just noisy.** The module
+reports the first echo above threshold anywhere in its cone, and the nearest
+point of a ripple is a crest — a short distance, a high reading. Averaging
+cancels noise centred on truth; it does not cancel a one-sided skew. The
+JSN-SR04T beam is also wide (tens of degrees), so a sensor mounted metres
+above a channel sees a footprint metres across that takes in the bank and
+any passing debris. A stilling well removes both problems by presenting a
+small, calm, bounded surface.
+
+**A pressure transducer suits a river for the same reason the well works.**
+Wave-induced pressure decays exponentially with depth — half a metre down the
+ripple contribution is already under a percent — while the long-period signal
+of a real stage change passes undiminished. Buy the **vented (gauge)** type,
+not sealed/absolute: 1 hPa of barometric change reads as about 1 cm of water,
+and an ordinary weather swing is 10 hPa. A sealed sensor can be corrected
+against the BMP280 already in the V1 BOM; `readPressureDepth()` carries no
+barometric term today.
+
+**Level is not discharge.** The twin reasons in cumecs; a level node gives
+metres. Converting needs a rating curve, and rating curves shift when the bed
+moves (see [`ROADMAP.md`](../ROADMAP.md) on deferred bathymetry). Either
+borrow CWC's published rating for a station whose discharge the project
+already uses, or derive surface velocity from a camera by LSPIV and multiply
+by cross-section — the ESP32-CAM row in the BOM. LSPIV will not run on the
+microcontroller: log frames to SD and process them off-board.
+
+**Other sensors worth knowing about.** A bubbler (gas-purge line;
+back-pressure equals the head above the outlet and the sensor stays dry —
+USGS and CWC both use it); a float and encoder in a stilling well (robust,
+mechanical, legible at a glance); FMCW radar (narrow beam, non-contact,
+indifferent to fog and air temperature — the Vega Puls C11 in ICFOSS's
+reference station, and the honest "right answer at scale" an ultrasonic only
+approximates). The YF-S201 in the V1 BOM is a *pipe* flow meter with no
+open-channel use.
 
 ## Two wiring traps
 
