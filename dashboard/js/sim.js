@@ -127,7 +127,7 @@ export function createSimView(deps) {
     el.out.hidden = true;
     el.policy.textContent = '';
     el.note.textContent = '';
-    el.jumps.innerHTML = '';
+    if (el.jumps) el.jumps.innerHTML = '';
     let data;
     try {
       data = await deps.fetchCounterfactual(key, scale);
@@ -174,6 +174,7 @@ export function createSimView(deps) {
    * episode has no reason to know any of them exist.
    */
   function renderJumps() {
+    if (!el.jumps) return;
     const S = st.data.series;
     const argmax = (arr) => {
       let best = -1, bi = -1;
@@ -624,7 +625,7 @@ export function createSimView(deps) {
     });
   }
   el.play.addEventListener('click', () => (st.playing ? stop() : play()));
-  el.jumps.addEventListener('click', (e) => {
+  el.jumps?.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-hour]');
     if (b) { stop(); setIndex(Number(b.dataset.hour)); }
   });

@@ -549,7 +549,8 @@ async def rig_state() -> dict:
         return {
             "scope": "SCALE_RIG",
             "source": "UNAVAILABLE",
-            "status": "bridge not configured - set AQUASYNC_MQTT_HOST to enable",
+            "status": "bridge not configured - set AQUASYNC_SERIAL_PORT "
+                      "or AQUASYNC_MQTT_HOST to enable",
             "link": {"broker_connected": False, "frames": 0,
                      "malformed": 0, "last_frame_age_s": None},
             "reading": None,
@@ -582,6 +583,25 @@ async def telemetry_socket(ws: WebSocket) -> None:
         await broadcaster.drop(ws)
 
 
+class RevalidatingStaticFiles(StaticFiles):
+    """The dashboard's files, served with ``Cache-Control: no-cache``.
+
+    Without a caching header a browser guesses how long a file stays fresh,
+    and after a dashboard update it could pair a cached ``index.html`` with a
+    new ``twin.js``. That happened on 24 September 2026: the new script
+    reached for an element the old page did not have, threw, and the page
+    sat on "Loading terrain..." with the badge stuck on CONNECTING.
+    ``no-cache`` does not mean "never cache" - the browser keeps its copy and
+    asks each time whether it is still current, which costs a 304 when it is.
+    """
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 # Serve the dashboard from the same origin, so no CORS or file:// issues.
 if DASHBOARD.exists():
-    app.mount("/", StaticFiles(directory=str(DASHBOARD), html=True), name="dashboard")
+    app.mount("/", RevalidatingStaticFiles(directory=str(DASHBOARD), html=True),
+              name="dashboard")

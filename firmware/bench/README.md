@@ -76,6 +76,26 @@ criteria and — where it matters — a pointer to which `config.h` constant it
 is standing in for. None of the numbers here are new: they are copied from
 `node_reservoir`'s own source so a bench pass means what it says.
 
+## `00_i2c_scan/` — run this first for any I2C part
+
+[`00_i2c_scan/`](00_i2c_scan/) has no libraries and prints every address on
+the bus. Use it before test 7 (the OLED) and whenever the BME280, PCF8574,
+INA219 or DS3231 "isn't found". It annotates the known AquaSync addresses.
+Nothing on the bus at all means SDA/SCL swapped, no power, or missing
+pull-ups. Override the pins with `-DI2C_SDA_PIN=5 -DI2C_SCL_PIN=6` to scan the
+sense node's XIAO bus instead of the gateway's.
+
+## Test 7 is for the gateway, not the rig
+
+[`07_oled/`](07_oled/) checks the SSD1306 display on the **LoRa gateway**
+(`firmware/node_gateway`), which is not part of the V1 rig chain above — run
+it only if you are building that gateway. It scans the I2C bus, tries the
+SSD1306 at 0x3C then 0x3D, and draws a test pattern, so "shows nothing"
+resolves to one of: not on the bus (SDA/SCL swapped, no power), wrong address,
+wrong geometry (128x32 driven as 128x64), or an SH1106 controller needing a
+different library. Its libraries are not cached by the main build — first
+`pio run` needs internet once.
+
 ## Test 4 is not test-for-the-missing-sensor
 
 BMP280 reads **air** pressure over **I2C** for squall pre-detection. It has

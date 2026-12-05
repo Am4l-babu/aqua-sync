@@ -224,9 +224,15 @@ print(out["summary"]["headline_note"])
 
 ## Run it live
 
+On Windows, double-click **`start-dashboard.cmd`** in the repo root: it starts the server and
+opens `http://localhost:8000/`. Anywhere else:
+
 ```bash
-uvicorn aquasync.api.main:app --port 8000 --app-dir backend   # from the repo root
+python -m uvicorn aquasync.api.main:app --port 8000 --app-dir backend   # from the repo root
 ```
+
+Then open `http://localhost:8000/`. **Do not double-click `dashboard/index.html`** - browsers
+will not run its JavaScript from a file on disk, and the page says so instead of loading.
 
 | URL | What |
 |---|---|
@@ -254,9 +260,13 @@ POST /api/whatif
 </tr>
 </table>
 
-The dashboard also opens straight from the filesystem and falls back to a
-bundled October 2021 replay when the API is down. The expo venue network is
-not a dependency the demo can afford.
+With no API at all, the dashboard still runs from any static file server -
+`cd dashboard && python -m http.server 8777` - and falls back to a bundled
+October 2021 replay; the simulation view reads its saved result and says
+BUNDLED. The expo venue network is not a dependency the demo can afford.
+It does **not** run from `file://`: an earlier version of this README said
+it did, and that stopped being true when the page moved to JavaScript
+modules.
 
 ## What is here
 

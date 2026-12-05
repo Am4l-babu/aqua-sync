@@ -90,19 +90,38 @@ function hoursToFrl(level, netCumecs) {
 // boot
 // --------------------------------------------------------------------------
 
+/**
+ * Run one startup step, and keep going if it fails.
+ *
+ * init() used to be one straight line, so a single throw anywhere stopped
+ * everything after it. On 24 September 2026 a cached older index.html met a
+ * newer script, one element was missing, and the page never connected:
+ * "Loading terrain...", a blank level and CONNECTING for ever. A broken
+ * card is a bug; a dead dashboard is a failed demo. The error still reaches
+ * the console, where scripts/drive_dashboard.py reports it.
+ */
+function safely(name, fn) {
+  try {
+    return fn();
+  } catch (err) {
+    console.error(`dashboard: ${name} failed -`, err);
+    return undefined;
+  }
+}
+
 async function init() {
   // The page's own furniture first, so the tabs, the help and the tooltips
   // work while the terrain is still loading.
-  bindTabs();
-  bindHelp();
-  bindGlossary();
-  maybeWelcome();
+  safely('tabs', bindTabs);
+  safely('help', bindHelp);
+  safely('glossary', bindGlossary);
+  safely('welcome', maybeWelcome);
 
   // The canvas lives in #view, not #stage: the simulation drawer takes real
   // height under it, and the renderer sizes itself to what is left.
   const view = document.getElementById('view');
   twin = new TwinScene(view);
-  bindOrbitHint(view);
+  safely('orbit hint', () => bindOrbitHint(view));
 
   try {
     const meta = await twin.load('assets');
@@ -115,20 +134,22 @@ async function init() {
   }
 
   await adoptServerConstants();
-  bindControls();
-  bindViews();
-  bindSimView();
-  connect();
-  scheduleRigPoll(0);
-  animate();
+  // The telemetry and the render loop go first: they are what makes the page
+  // a twin, and nothing that fails after them may stop them.
+  safely('telemetry', connect);
+  safely('rig poll', () => scheduleRigPoll(0));
+  safely('render loop', animate);
+  safely('what-if', bindControls);
+  safely('views', bindViews);
+  safely('simulation view', bindSimView);
 
   // Analysis panels, after first paint and deliberately not awaited. The tide
   // is instant; the counterfactual runs an exhaustive policy search and takes
   // seconds on a cold server. Neither may hold up the scene or the telemetry.
-  loadTide();
-  loadCounterfactual();
-  loadCatchment();
-  openSimFromUrl();
+  safely('tide', loadTide);
+  safely('counterfactual', loadCounterfactual);
+  safely('catchment', loadCatchment);
+  safely('simulation link', openSimFromUrl);
 }
 
 // --------------------------------------------------------------------------
@@ -1013,6 +1034,10 @@ function scheduleRigPoll(delay) {
   rigTimer = setTimeout(pollRig, delay);
 }
 
+function showSenseRows(on) {
+  for (const el of document.querySelectorAll('#rig-card .rig-sense')) el.hidden = !on;
+}
+
 async function pollRig() {
   const state = document.getElementById('rig-state');
   const warn = document.getElementById('rig-warn');
@@ -1033,6 +1058,7 @@ async function pollRig() {
       for (const id of ['rig-level', 'rig-flow', 'rig-sensors', 'rig-gate-cmd',
         'rig-gate-ver', 'rig-chain']) set(id, '—');
       warn.hidden = true;
+      showSenseRows(false);
       clearRigVisuals();
       document.getElementById('rig-note').textContent = s.status;
       return;
@@ -1040,7 +1066,19 @@ async function pollRig() {
 
     set('rig-level', d.level_m == null ? '—' : `${d.level_m.toFixed(3)} m`);
     set('rig-flow', d.flow_lpm == null ? '—' : `${d.flow_lpm.toFixed(2)} L/min`);
-    set('rig-sensors', d.sensors_agree === false ? 'DISAGREE' : 'agree');
+    // The sense node has one ultrasonic and an SHT41 + rain plate instead of
+    // a gate; `sensors_agree` false there means no echo in the tank's range.
+    const sense = typeof d.node === 'string' && d.node.startsWith('aquasync-sense');
+    showSenseRows(sense);
+    set('rig-sensors', d.sensors_agree === false ? (sense ? 'no echo in range' : 'DISAGREE')
+      : (sense ? 'echo ok' : 'agree'));
+    if (sense) {
+      set('rig-temp', d.temp_c == null ? '—' : `${d.temp_c.toFixed(1)} °C`);
+      set('rig-hum', d.humidity_pct == null ? '—' : `${d.humidity_pct.toFixed(0)} % RH`);
+      set('rig-rain', d.raining == null ? '—' : (d.raining ? 'wet — raining' : 'dry'));
+      set('rig-dist', d.distance_m == null ? '—'
+        : `${d.distance_m.toFixed(3)} m${d.distance_m < 0.25 ? ' (blind zone)' : ''}`);
+    }
     set('rig-gate-cmd', d.gate_commanded_pct == null ? '—' : `${d.gate_commanded_pct.toFixed(0)} %`);
     set('rig-gate-ver', d.gate_verified_pct == null ? '—' : `${d.gate_verified_pct.toFixed(0)} %`);
     set('rig-chain', `${s.audit_chain.verified} verified · ${s.audit_chain.breaks} breaks`);
@@ -1053,7 +1091,9 @@ async function pollRig() {
         `verified ${d.gate_verified_pct.toFixed(0)}%. The gate is not where it was told to be.`);
     }
     if (d.gate_jammed) faults.push('Gate reports JAMMED.');
-    if (d.sensors_agree === false) {
+    // A missing echo on the one-sensor sense node is a reading gap, not the
+    // two-physics disagreement the stage alert exists for.
+    if (d.sensors_agree === false && !sense) {
       faults.push('Level sensors disagree — the estimate is running on one channel.');
     }
     warn.textContent = faults.join(' ');
@@ -1063,6 +1103,7 @@ async function pollRig() {
     state.textContent = 'OFFLINE';
     state.className = 'chip chip-off';
     warn.hidden = true;
+    showSenseRows(false);
     clearRigVisuals();
     setStageAlert([]);
     // No backend at all is a supported state - the expo demo runs with the

@@ -79,7 +79,11 @@ WS   /ws/telemetry
 
 Serves the dashboard same-origin. Long computations go through
 `asyncio.to_thread` so the event loop is not blocked. Run it **from the repo
-root**: `uvicorn aquasync.api.main:app --port 8000 --app-dir backend`.
+root**: `uvicorn aquasync.api.main:app --port 8000 --app-dir backend`, or on
+Windows double-click `start-dashboard.cmd`. Never open `dashboard/index.html`
+from disk: modules do not load from `file://`, and the page shows a note
+saying so. The dashboard's files are served `Cache-Control: no-cache`, so a
+browser never pairs a cached old page with new scripts.
 
 ### Interface — `dashboard/`
 

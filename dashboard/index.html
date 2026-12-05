@@ -17,6 +17,24 @@
 </head>
 <body>
 
+<!-- Opened by double-clicking index.html, the page cannot work: browsers
+     refuse to load its JavaScript modules and data files from file://, so it
+     used to sit on "Loading terrain..." for ever with no explanation. This
+     note is plain HTML plus a classic inline script - the one kind of script
+     that still runs from file:// - so it can say what to do instead. -->
+<div id="file-warning" class="file-warning" hidden role="alert">
+  <h2>This page has to be opened through a server</h2>
+  <p>Browsers will not run the dashboard from a file on disk. Do one of these, then open the address it prints:</p>
+  <ol>
+    <li><b>Windows:</b> double-click <code>start-dashboard.cmd</code> in the project folder. It starts the server and opens <code>http://localhost:8000/</code>.</li>
+    <li><b>Any system, full dashboard:</b> from the project folder run<br><code>python -m uvicorn aquasync.api.main:app --port 8000 --app-dir backend</code><br>and open <code>http://localhost:8000/</code>.</li>
+    <li><b>No Python packages installed:</b> from the <code>dashboard</code> folder run<br><code>python -m http.server 8777</code><br>and open <code>http://localhost:8777/</code>. The 3D view and the simulation work; the what-if and tide cards need the full server.</li>
+  </ol>
+</div>
+<script>
+  if (location.protocol === 'file:') document.getElementById('file-warning').hidden = false;
+</script>
+
 <div id="app">
   <header id="topbar">
     <div class="brand">
@@ -188,6 +206,10 @@
           <dt><abbr title="Where the gate was told to go">Gate commanded</abbr></dt><dd id="rig-gate-cmd">—</dd>
           <dt><abbr title="Where the gate's own sensor says it actually is">Gate verified</abbr></dt><dd id="rig-gate-ver">—</dd>
           <dt><abbr title="Each reading is hash-chained to the one before, so an edited record breaks the chain">Record chain</abbr></dt><dd id="rig-chain">—</dd>
+          <dt class="rig-sense" hidden>Air temperature</dt><dd class="rig-sense" id="rig-temp" hidden>—</dd>
+          <dt class="rig-sense" hidden>Humidity</dt><dd class="rig-sense" id="rig-hum" hidden>—</dd>
+          <dt class="rig-sense" hidden><abbr title="LM393 wet/dry plate: that it is raining, never how much">Rain</abbr></dt><dd class="rig-sense" id="rig-rain" hidden>—</dd>
+          <dt class="rig-sense" hidden><abbr title="Raw ultrasonic distance to the nearest echo, before the tank range gate">Distance</abbr></dt><dd class="rig-sense" id="rig-dist" hidden>—</dd>
         </dl>
 
         <div class="gatebar" id="rig-gatebar" hidden>
@@ -203,6 +225,7 @@
         <div class="spark" id="rig-spark"></div>
 
         <p class="warn-line" id="rig-warn" hidden></p>
+        <p class="note"><a href="node.html">Node health, every field →</a></p>
         <p class="note" id="rig-note">
           Bench rig, in its own units — a 400 mm tank, not the reservoir.
           These readings are never converted to m MSL.

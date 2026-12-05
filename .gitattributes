@@ -5,3 +5,7 @@
 *.pdf binary
 *.jpg binary
 *.ttf binary
+
+# Windows batch files misbehave with LF-only line endings.
+*.cmd text eol=crlf
+*.bat text eol=crlf

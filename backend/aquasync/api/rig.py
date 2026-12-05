@@ -23,8 +23,15 @@ Three things this module refuses to do, all for the same reason:
    is almost always the former. The count is reported; the interpretation is
    left to a human.
 
-Enabled only when `AQUASYNC_MQTT_HOST` is set, so the offline demo stays
-offline by default.
+Enabled only when `AQUASYNC_MQTT_HOST` or `AQUASYNC_SERIAL_PORT` is set, so
+the offline demo stays offline by default.
+
+The serial transport exists because a node on the bench is usually plugged
+into the laptop anyway: the sense node prints every signed frame on its USB
+console as well as sending it over LoRa, so `AQUASYNC_SERIAL_PORT=COM3` reads
+the same bytes the gateway would forward, with no radio, broker or Wi-Fi in
+the way. Both transports feed one `ingest()`, so the hash chain, the null
+handling and the staleness rules are identical.
 """
 
 from __future__ import annotations
@@ -138,6 +145,8 @@ class RigBridge:
     host: str
     port: int = 1883
     topic: str = "aquasync/reservoir/01/telemetry"
+    serial_port: str | None = None
+    serial_baud: int = 115200
 
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _frame: dict[str, Any] | None = None
@@ -147,9 +156,13 @@ class RigBridge:
     _malformed: int = 0
     _connected: bool = False
     _client: Any = None
+    _stop: threading.Event = field(default_factory=threading.Event, repr=False)
+    _thread: threading.Thread | None = field(default=None, repr=False)
 
     def start(self) -> bool:
         """Connect in the background. False if paho or the broker is absent."""
+        if self.serial_port:
+            return self._start_serial()
         try:
             import paho.mqtt.client as mqtt
         except ImportError:
@@ -171,6 +184,10 @@ class RigBridge:
         return True
 
     def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=3)
+            self._thread = None
         if self._client is not None:
             self._client.loop_stop()
             self._client.disconnect()
@@ -188,7 +205,67 @@ class RigBridge:
         self._connected = False
 
     def _on_message(self, _client, _userdata, msg) -> None:
-        parts = split_frame(msg.payload)
+        self.ingest(msg.payload)
+
+    # --------------------------------------------------------------- serial
+    def _start_serial(self) -> bool:
+        try:
+            import serial
+        except ImportError:
+            log.info("pyserial not installed; serial rig bridge disabled")
+            return False
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._serial_loop, args=(serial,), name="rig-serial", daemon=True
+        )
+        self._thread.start()
+        return True
+
+    def _serial_loop(self, serial_mod: Any) -> None:
+        """Read the node's console line by line; reopen if it is unplugged."""
+        while not self._stop.is_set():
+            try:
+                with serial_mod.Serial(self.serial_port, self.serial_baud, timeout=1) as port:
+                    if hasattr(port, "set_buffer_size"):   # Windows only
+                        port.set_buffer_size(rx_size=1 << 16)
+                    self._connected = True
+                    log.info("rig bridge reading %s", self.serial_port)
+                    # Read whatever is waiting in one call, not readline():
+                    # readline() takes a byte at a time, each byte has to win
+                    # the GIL back, and while the API computes a scenario
+                    # (12-17 s cold) this thread fell 13 s behind and the
+                    # node's USB buffer overflowed, dropping a frame.
+                    pending = b""
+                    while not self._stop.is_set():
+                        chunk = port.read(port.in_waiting or 1)
+                        if not chunk:
+                            continue
+                        *lines, pending = (pending + chunk).split(b"\n")
+                        for line in lines:
+                            self.on_serial_line(line)
+                        if len(pending) > 4096:   # no newline in 4 KB: not a console line
+                            pending = b""
+            except (OSError, serial_mod.SerialException) as exc:
+                log.warning("rig serial %s: %s", self.serial_port, exc)
+            self._connected = False
+            self._stop.wait(2.0)
+
+    def on_serial_line(self, line: bytes) -> None:
+        """One console line. Only lines carrying a frame are ingested.
+
+        The console also prints a boot banner, a `diag:` line per frame and
+        the ESP-IDF core's own log, none of which is telemetry and none of
+        which counts as malformed. A frame line is `[seq] {"data":...}  tx=1`;
+        `split_frame` slices the exact payload bytes out of it.
+        """
+        i = line.find(b'{"data":')
+        if i >= 0:
+            self.ingest(line[i:])
+
+    # --------------------------------------------------------------- ingest
+    def ingest(self, raw: bytes) -> None:
+        """One wire frame, from either transport."""
+        parts = split_frame(raw)
         if parts is None:
             with self._lock:
                 self._malformed += 1
@@ -235,8 +312,9 @@ class RigBridge:
             "scope": "SCALE_RIG",
             "source": source,
             "status": status,
-            "broker": f"{self.host}:{self.port}",
-            "topic": self.topic,
+            "broker": (f"USB serial {self.serial_port}" if self.serial_port
+                       else f"{self.host}:{self.port}"),
+            "topic": None if self.serial_port else self.topic,
             "link": {
                 "broker_connected": connected,
                 "frames": frames,
@@ -270,6 +348,9 @@ class RigBridge:
             "level_m": frame.get("level_m"),
             "level_variance": frame.get("variance"),
             "ultrasonic_m": frame.get("ultrasonic_m"),
+            # Sense node: median raw ultrasonic distance, before the tank
+            # range gate - what the sensor sees, not a depth.
+            "distance_m": frame.get("distance_m"),
             "pressure_m": frame.get("pressure_m"),
             "temp_c": frame.get("temp_c"),
             "sensors_agree": frame.get("sensors_agree"),
@@ -280,12 +361,32 @@ class RigBridge:
             "gate_jammed": frame.get("gate_jammed"),
             "actuator_disagreement": disagree,
             "frame_chain_ok": frame.get("_chain_ok"),
+            # Sense-node fields (firmware/node_sense). Absent on the reservoir
+            # rig, so .get() leaves them None and the dashboard shows a dash.
+            # The air sensor is an SHT41: temperature + humidity, no barometer.
+            "humidity_pct": frame.get("humidity_pct"),
+            # LM393 resistive rain module: a wet/dry flag, not a rainfall
+            # depth. It is a state cue for the dashboard, not a runoff input.
+            "raining": frame.get("raining"),
+            "batt_v": frame.get("batt_v"),
+            "batt_ma": frame.get("batt_ma"),
         }
         return out
 
 
 def from_env() -> RigBridge | None:
-    """Build a bridge from the environment, or None if none is configured."""
+    """Build a bridge from the environment, or None if none is configured.
+
+    `AQUASYNC_SERIAL_PORT` (e.g. `COM3`) wins over `AQUASYNC_MQTT_HOST`: a node
+    plugged into this machine is the more direct source of the same frames.
+    """
+    serial_port = os.environ.get("AQUASYNC_SERIAL_PORT")
+    if serial_port:
+        return RigBridge(
+            host="serial",
+            serial_port=serial_port,
+            serial_baud=int(os.environ.get("AQUASYNC_SERIAL_BAUD", "115200")),
+        )
     host = os.environ.get("AQUASYNC_MQTT_HOST")
     if not host:
         return None
